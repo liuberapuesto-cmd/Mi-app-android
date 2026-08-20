@@ -1,0 +1,8 @@
+{
+  "appId": "com.pacas.americanas",
+  "appName": "Pacas Americanas",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

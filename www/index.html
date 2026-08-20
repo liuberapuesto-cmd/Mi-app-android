@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pacas Americanas · Sistema de Inventario</title>
+    <meta name="description" content="Pacas Americanas — Inventario, POS y reportes. Funciona offline.">
+    <meta name="theme-color" content="#0b0b10">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <script src="js/tailwind.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <script>
+        // Registro del Service Worker para la app instalable/offline (PWA)
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').catch(() => {});
+            });
+        }
+    </script>
+</head>
+<body class="min-h-screen pb-24 select-none">
+    <div id="lock-screen" class="fixed inset-0 z-[60] bg-[#0b0b10] flex flex-col items-center justify-center p-6 hidden">
+        <div class="w-full max-w-xs space-y-6 text-center">
+            <div class="w-20 h-20 mx-auto rounded-3xl bg-violet-600/25 border border-violet-500/30 flex items-center justify-center text-4xl shadow-lg shadow-violet-600/20">
+                🔒
+            </div>
+            <div>
+                <h1 class="text-xl font-bold text-white">Pacas Americanas</h1>
+                <p class="text-xs text-gray-400 mt-1">Sistema de Inventario y POS</p>
+            </div>
+            <div class="space-y-3">
+                <input type="password" id="lock-pin" placeholder="Ingresa tu PIN" maxlength="6" inputmode="numeric" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-3 text-center text-white font-mono text-lg tracking-[0.3em] focus:outline-none focus:border-violet-500">
+                <p id="lock-error" class="text-xs text-red-400 hidden">PIN incorrecto. Intenta de nuevo.</p>
+                <button id="btn-unlock" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition shadow-lg shadow-violet-600/30">
+                    Desbloquear
+                </button>
+            </div>
+            <p id="lock-hint" class="text-[10px] text-gray-500">Primera vez: deja vacío y toca Desbloquear para crear PIN.</p>
+        </div>
+    </div>
+
+    <div id="toast" class="toast glass-card px-5 py-3 rounded-xl text-xs font-medium text-white shadow-2xl border border-white/10 flex items-center gap-2">
+        <span id="toast-icon">✅</span>
+        <span id="toast-msg">Operación exitosa</span>
+    </div>
+
+    <div id="app" class="max-w-md mx-auto p-4 space-y-5">
+
+        <div id="view-dashboard" class="space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <p id="greeting-text" class="text-xs text-gray-400 font-medium">Buenas tardes,</p>
+                    <h2 id="user-display" class="text-lg font-bold text-white">Liuber Olivera</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-notifications" title="Sin alertas de stock bajo" class="relative w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-base">
+                        🔔
+                        <span id="notif-badge" class="notif-badge absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold">0</span>
+                    </button>
+                    <button id="btn-open-ai" title="Preguntar a la IA" class="w-10 h-10 rounded-full bg-emerald-600/30 border border-emerald-500/30 flex items-center justify-center text-base">
+                        🤖
+                    </button>
+                    <button id="btn-open-config" class="w-10 h-10 rounded-full bg-violet-600/30 border border-violet-500/30 flex items-center justify-center text-violet-300 font-bold text-sm">
+                        LO
+                    </button>
+                </div>
+            </div>
+
+            <div id="dash-stock-alerts" class="hidden">
+                <div class="glass-card p-4 rounded-2xl border border-red-500/20 bg-red-500/5">
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="text-base">⚠️</span>
+                        <h3 class="text-xs font-bold text-red-400">Stock Bajo Detectado</h3>
+                    </div>
+                    <div id="dash-stock-alerts-list" class="space-y-1.5"></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div class="glass-card p-4 rounded-2xl space-y-1">
+                    <div class="flex justify-between items-center text-xs text-gray-400">
+                        <span>Ingresos Netos</span>
+                        <span class="text-amber-400">📈</span>
+                    </div>
+                    <p id="dash-ingresos" class="text-xl font-bold font-mono text-white">$0.00</p>
+                    <p id="dash-ventas-count" class="text-[11px] text-gray-500">0 ventas</p>
+                </div>
+
+                <div class="glass-card p-4 rounded-2xl space-y-1">
+                    <div class="flex justify-between items-center text-xs text-gray-400">
+                        <span>Utilidad Neta</span>
+                        <span class="text-emerald-400">💵</span>
+                    </div>
+                    <p id="dash-margen" class="text-xl font-bold font-mono text-emerald-400">$0.00</p>
+                    <p id="dash-margen-pct" class="text-[11px] text-gray-500">0% margen</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+                <div class="glass-card p-3 rounded-xl text-center space-y-0.5">
+                    <span class="text-[10px] text-gray-400">🎫 Ticket Prom.</span>
+                    <p id="dash-ticket-avg" class="text-sm font-bold font-mono text-white">$0.00</p>
+                </div>
+                <div class="glass-card p-3 rounded-xl text-center space-y-0.5">
+                    <span class="text-[10px] text-gray-400">📦 Valor Stock</span>
+                    <p id="dash-stock-value" class="text-sm font-bold font-mono text-cyan-400">$0.00</p>
+                </div>
+                <div class="glass-card p-3 rounded-xl text-center space-y-0.5">
+                    <span class="text-[10px] text-gray-400">💰 Inversión</span>
+                    <p id="dash-investment" class="text-sm font-bold font-mono text-amber-400">$0.00</p>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-xs font-semibold text-gray-300">Ventas por Categoría</h3>
+                    <span class="text-[11px] text-gray-500">Este mes</span>
+                </div>
+                <div id="dash-category-stats" class="space-y-2">
+                    <div class="h-24 flex flex-col items-center justify-center text-center text-xs text-gray-500 space-y-1">
+                        <div class="w-1 h-8 bg-gray-700/50 rounded-full"></div>
+                        <p>Sin ventas este mes</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-xs font-semibold text-gray-300">Top Productos Vendidos</h3>
+                    <span class="text-[11px] text-gray-500">Histórico</span>
+                </div>
+                <div id="dash-top-products" class="space-y-2">
+                    <p class="text-xs text-gray-500 text-center py-2">Sin datos suficientes</p>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Actividad Reciente</h3>
+                <div id="dash-recent-activity" class="py-4 text-center text-xs text-gray-500">
+                    Sin actividad registrada
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div class="glass-card p-4 rounded-2xl space-y-1">
+                    <div class="flex items-center gap-2 text-xs text-gray-400">
+                        <span class="text-cyan-400">📦</span>
+                        <span>Pacas Registradas</span>
+                    </div>
+                    <p id="dash-pacas-count" class="text-lg font-bold font-mono text-cyan-400">0</p>
+                    <p class="text-[11px] text-gray-500">en inventario</p>
+                </div>
+
+                <div class="glass-card p-4 rounded-2xl space-y-1">
+                    <div class="flex items-center gap-2 text-xs text-gray-400">
+                        <span class="text-pink-400">🛒</span>
+                        <span>Ventas Totales</span>
+                    </div>
+                    <p id="dash-total-sales" class="text-lg font-bold font-mono text-pink-400">0</p>
+                    <p class="text-[11px] text-gray-500">histórico</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-inventory" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Inventario</h2>
+                    <p id="inv-count-subtitle" class="text-xs text-gray-400">0 pacas registradas</p>
+                </div>
+                <button id="btn-new-paca" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">
+                    +
+                </button>
+            </div>
+
+            <div class="grid grid-cols-4 gap-2">
+                <button id="btn-scan" class="py-2 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition">📷 Escanear</button>
+                <button id="btn-export-csv" class="py-2 rounded-xl bg-blue-600/30 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 text-xs font-semibold transition">🡣 CSV</button>
+                <button id="btn-export-excel" class="py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition">🡣 Excel</button>
+                <button id="btn-import-csv" class="py-2 rounded-xl bg-amber-600/30 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 text-xs font-semibold transition">🡥 Import</button>
+                <input type="file" id="import-inventory-csv" accept=".csv,text/csv" class="hidden">
+            </div>
+
+            <div class="relative">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">🔍</span>
+                <input type="text" id="inv-search" placeholder="Buscar por código o categoría..." class="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-gray-200 focus:outline-none focus:border-violet-500 font-mono">
+            </div>
+
+            <div id="inv-category-filters" class="flex gap-2 overflow-x-auto pb-1 text-xs">
+                <button data-cat="Todas" class="category-filter-btn px-3.5 py-1.5 rounded-full bg-violet-600 text-white font-medium whitespace-nowrap transition">Todas</button>
+            </div>
+
+            <div id="inventory-list" class="space-y-3 pt-1">
+                <div class="glass-card p-8 rounded-2xl text-center space-y-2">
+                    <div class="w-12 h-12 mx-auto rounded-full bg-white/5 flex items-center justify-center text-gray-400 text-xl">📦</div>
+                    <p class="text-sm font-medium text-gray-300">Sin pacas</p>
+                    <p class="text-xs text-gray-500">Toca + para agregar tu primera paca al inventario</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-sales" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Ventas</h2>
+                    <p id="sales-count-subtitle" class="text-xs text-gray-400">0 registros totales</p>
+                </div>
+                <button id="btn-new-sale" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">
+                    +
+                </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="glass-card p-3 rounded-xl space-y-0.5">
+                    <span class="text-[10px] text-amber-400">☀️ Hoy</span>
+                    <p id="sales-today-amount" class="text-sm font-bold font-mono text-white">$0.00</p>
+                </div>
+                <div class="glass-card p-3 rounded-xl space-y-0.5">
+                    <span class="text-[10px] text-emerald-400">📅 Este mes</span>
+                    <p id="sales-month-amount" class="text-sm font-bold font-mono text-white">$0.00</p>
+                </div>
+                <div class="glass-card p-3 rounded-xl space-y-0.5">
+                    <span class="text-[10px] text-pink-400">🛒 Cant. Hoy</span>
+                    <p id="sales-today-count" class="text-sm font-bold font-mono text-white">0</p>
+                </div>
+            </div>
+
+            <div class="relative">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">🔍</span>
+                <input type="text" id="sales-search" placeholder="Buscar por código, categoría o método..." class="w-full bg-black/40 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-gray-200 focus:outline-none focus:border-violet-500 font-mono">
+            </div>
+
+            <div class="flex gap-2 text-xs overflow-x-auto pb-1">
+                <input type="date" id="sales-date-from" class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-gray-300 font-mono focus:outline-none focus:border-violet-500">
+                <input type="date" id="sales-date-to" class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-gray-300 font-mono focus:outline-none focus:border-violet-500">
+                <button id="btn-clear-sales-filters" class="px-3 py-2 rounded-xl bg-white/5 text-gray-400 text-xs font-medium whitespace-nowrap transition hover:bg-white/10">Limpiar</button>
+            </div>
+
+            <div id="sales-branch-filters" class="flex gap-2 text-xs overflow-x-auto pb-1">
+                <button data-branch="Todos" class="branch-filter-btn px-3 py-1.5 rounded-full bg-emerald-600 text-white font-medium transition whitespace-nowrap">Todos</button>
+            </div>
+
+            <div id="sales-list" class="space-y-3 pt-1">
+                <div class="glass-card p-8 rounded-2xl text-center space-y-2">
+                    <div class="w-12 h-12 mx-auto rounded-full bg-white/5 flex items-center justify-center text-gray-400 text-xl">🛒</div>
+                    <p class="text-sm font-medium text-gray-300">Sin ventas registradas</p>
+                    <p class="text-xs text-gray-500">Usa el botón + para registrar una venta en el POS</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-config" class="hidden space-y-4">
+            <div class="py-2">
+                <h2 class="text-xl font-bold text-white">Configuración</h2>
+                <p class="text-xs text-gray-400">Administra tu perfil, sucursales y datos</p>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Perfil de Usuario</h3>
+                <div class="flex items-center gap-3">
+                    <div id="profile-avatar-preview" class="w-16 h-16 rounded-full bg-violet-600/15 border border-white/10 overflow-hidden flex items-center justify-center text-2xl text-white font-semibold">
+                        LO
+                    </div>
+                    <div class="flex-1 space-y-3">
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="profile-name" placeholder="Nombre" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                            <input type="email" id="profile-email" placeholder="Email" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                        </div>
+                        <div class="space-y-2">
+                            <input type="text" id="profile-avatar-url" placeholder="URL de imagen de perfil" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                            <div class="flex gap-2">
+                                <label class="flex-1 bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 rounded-xl px-3 py-2 text-xs text-center cursor-pointer">Subir avatar
+                                    <input type="file" id="profile-image-upload" accept="image/*" class="hidden">
+                                </label>
+                                <button id="btn-clear-avatar" class="w-32 bg-red-500/20 hover:bg-red-500/30 text-red-200 rounded-xl px-3 py-2 text-xs transition">Quitar avatar</button>
+                            </div>
+                        </div>
+                        <button id="btn-save-profile" class="w-full btn-accent text-white font-semibold py-3 rounded-xl transition shadow-lg shadow-violet-600/30">Guardar perfil</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Apariencia</h3>
+                <div class="grid gap-3 text-xs">
+                    <div class="space-y-2">
+                        <p class="text-gray-400">Modo de Pantalla</p>
+                        <div class="flex gap-2">
+                            <button type="button" id="theme-dark-btn" data-theme="dark" class="theme-mode-btn flex-1 rounded-xl border border-white/10 px-4 py-2 text-white text-xs transition">Oscuro</button>
+                            <button type="button" id="theme-light-btn" data-theme="light" class="theme-mode-btn flex-1 rounded-xl border border-white/10 px-4 py-2 text-white text-xs transition">Claro</button>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <p class="text-gray-400">Color de acento</p>
+                        <select id="theme-accent-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                            <option value="violet">Violeta</option>
+                            <option value="emerald">Verde</option>
+                            <option value="cyan">Cian</option>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <p class="text-gray-400">Tipografía</p>
+                        <select id="theme-font-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                            <option value="inter">Inter</option>
+                            <option value="mono">JetBrains Mono</option>
+                            <option value="system">Sistema</option>
+                        </select>
+                    </div>
+                    <div class="space-y-2">
+                        <p class="text-gray-400">Tamaño de texto</p>
+                        <select id="theme-text-size-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                            <option value="small">Pequeño</option>
+                            <option value="medium">Medio</option>
+                            <option value="large">Grande</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <input type="checkbox" id="theme-compact-mode" class="accent-violet-500 rounded focus:ring-2 focus:ring-violet-400">
+                        <label for="theme-compact-mode" class="text-gray-400 text-xs">Modo compacto (menos espacio)</label>
+                    </div>
+                </div>
+                <button id="btn-save-theme" class="w-full btn-accent text-white font-semibold py-3 rounded-xl transition shadow-lg shadow-violet-600/30">Aplicar apariencia</button>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Alerta de Stock Bajo Global</h3>
+                <div class="flex gap-2">
+                    <input type="number" id="global-stock-threshold" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono text-xs focus:outline-none focus:border-violet-500">
+                    <button id="btn-save-stock-threshold" class="bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Guardar</button>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Categorías de Inventario</h3>
+                <div class="flex gap-2">
+                    <input type="text" id="new-category-input" placeholder="Nueva categoría..." class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                    <button id="btn-add-category" class="bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Agregar</button>
+                </div>
+                <div id="config-categories-list" class="flex flex-wrap gap-2 pt-1"></div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Puntos de Venta / Sucursales</h3>
+                <div class="flex gap-2">
+                    <input type="text" id="new-branch-input" placeholder="Nueva sucursal..." class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                    <button id="btn-add-branch" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Agregar</button>
+                </div>
+                <div id="config-branches-list" class="flex flex-wrap gap-2 pt-1"></div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Seguridad</h3>
+                <button id="btn-open-pin-modal" class="w-full bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 font-semibold py-2.5 rounded-xl text-xs transition">
+                    Cambiar PIN de Acceso
+                </button>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Auditoría y Movimientos</h3>
+                <button id="btn-open-history-modal" class="w-full bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 font-semibold py-2.5 rounded-xl text-xs transition">
+                    Ver Historial de Actividad
+                </button>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Respaldo de Datos (JSON)</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-export-data" class="bg-blue-600/30 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 font-semibold py-2.5 rounded-xl text-xs transition">
+                        Exportar Respaldo
+                    </button>
+                    <label class="bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 font-semibold py-2.5 rounded-xl text-xs transition text-center cursor-pointer flex items-center justify-center">
+                        Importar Respaldo
+                        <input type="file" id="import-file" accept=".json" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Seguridad · Roles y Permisos</h3>
+                <div class="flex gap-2">
+                    <select id="role-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                        <option value="admin">Admin (acceso total)</option>
+                        <option value="cajero">Cajero (ventas)</option>
+                        <option value="lector">Lector (consulta)</option>
+                    </select>
+                    <button id="btn-save-role" class="bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Guardar</button>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Plan · Monetización</h3>
+                <div class="flex gap-2">
+                    <select id="plan-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                        <option value="free">Gratis</option>
+                        <option value="pro">Pro (IA, nube, plugins)</option>
+                    </select>
+                    <button id="btn-save-plan" class="bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Guardar</button>
+                </div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Asistente IA</h3>
+                <div class="flex gap-2">
+                    <input type="password" id="ai-key" placeholder="API key (OpenAI-compatible, opcional)" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                    <button id="btn-save-ai-key" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap">Guardar</button>
+                </div>
+                <p class="text-[10px] text-gray-500">Sin clave, el asistente responde consultas de negocio con los datos locales.</p>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Plugins / Extensiones</h3>
+                <div id="plugins-list" class="space-y-2"></div>
+            </div>
+
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Sincronización y Notificaciones</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-mark-notif-read" class="bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 font-semibold py-2.5 rounded-xl text-xs transition">Marcar notif. leídas</button>
+                    <button id="btn-clear-notifications" class="bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/30 font-semibold py-2.5 rounded-xl text-xs transition">Borrar notificaciones</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-customers" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Clientes</h2>
+                    <p class="text-xs text-gray-400">Crédito y clientes frecuentes</p>
+                </div>
+                <button id="btn-new-customer" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">+</button>
+            </div>
+            <div id="customers-list" class="space-y-3"></div>
+        </div>
+
+        <div id="view-suppliers" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Proveedores</h2>
+                    <p class="text-xs text-gray-400">Gestión de abastecimiento</p>
+                </div>
+                <button id="btn-new-supplier" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">+</button>
+            </div>
+            <div id="suppliers-list" class="space-y-3"></div>
+        </div>
+
+        <div id="view-layaways" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Apartados</h2>
+                    <p class="text-xs text-gray-400">Reservas con anticipo</p>
+                </div>
+                <button id="btn-open-layaway" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">+</button>
+            </div>
+            <div id="layaways-list" class="space-y-3"></div>
+        </div>
+
+        <div id="view-promotions" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Promociones</h2>
+                    <p class="text-xs text-gray-400">Descuentos automáticos</p>
+                </div>
+                <button id="btn-new-promo" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 flex items-center justify-center text-white font-bold text-lg transition shadow-lg shadow-violet-600/30">+</button>
+            </div>
+            <div id="promotions-list" class="space-y-3"></div>
+        </div>
+
+        <div id="view-reports" class="hidden space-y-4">
+            <div class="flex justify-between items-center py-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Reportes</h2>
+                    <p class="text-xs text-gray-400">Analítica y ganancias/pérdidas</p>
+                </div>
+                <button id="btn-open-cash" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold transition shadow-lg shadow-emerald-600/30">🧾 Corte de caja</button>
+            </div>
+            <div id="report-util" class="space-y-2"></div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Ventas de la Semana</h3>
+                <div id="analytics-weekly" class="py-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Comparación Mensual (6 meses)</h3>
+                <div id="analytics-monthly" class="py-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Ingresos por Categoría (mes)</h3>
+                <div id="analytics-categories" class="py-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Productos con Menor Stock</h3>
+                <div id="report-low-stock" class="space-y-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Más Vendidos</h3>
+                <div id="report-top" class="space-y-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Menor Rotación</h3>
+                <div id="report-low-rotation" class="space-y-1"></div>
+            </div>
+            <div class="glass-card p-4 rounded-2xl space-y-3">
+                <h3 class="text-xs font-semibold text-gray-300">Productos sin Movimiento</h3>
+                <div id="report-no-movement" class="space-y-1"></div>
+            </div>
+            <div id="reports-list" class="space-y-3"></div>
+            <div class="grid grid-cols-2 gap-2">
+                <button id="btn-export-report" class="bg-blue-600/30 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 font-semibold py-2.5 rounded-xl text-xs transition">Exportar CSV</button>
+                <button id="btn-print-report" class="bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 font-semibold py-2.5 rounded-xl text-xs transition">Imprimir / PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="fixed bottom-0 inset-x-0 z-50 max-w-md mx-auto p-3">
+        <div class="glass-modal rounded-2xl p-2 flex items-center gap-1 overflow-x-auto shadow-2xl border border-white/10 nav-scroll">
+            <button id="nav-dashboard" class="nav-btn flex flex-col items-center gap-1 text-violet-400 transition min-w-[64px] px-1">
+                <span class="text-lg">📊</span>
+                <span class="text-[10px] font-medium">Inicio</span>
+            </button>
+            <button id="nav-inventory" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">📦</span>
+                <span class="text-[10px] font-medium">Inventario</span>
+            </button>
+            <button id="nav-sales" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">🛒</span>
+                <span class="text-[10px] font-medium">Ventas</span>
+            </button>
+            <button id="nav-customers" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">👤</span>
+                <span class="text-[10px] font-medium">Clientes</span>
+            </button>
+            <button id="nav-suppliers" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">🏢</span>
+                <span class="text-[10px] font-medium">Proveed.</span>
+            </button>
+            <button id="nav-layaways" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">📌</span>
+                <span class="text-[10px] font-medium">Apartados</span>
+            </button>
+            <button id="nav-promotions" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">🏷️</span>
+                <span class="text-[10px] font-medium">Promos</span>
+            </button>
+            <button id="nav-reports" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">📈</span>
+                <span class="text-[10px] font-medium">Reportes</span>
+            </button>
+            <button id="nav-config" class="nav-btn flex flex-col items-center gap-1 text-gray-400 hover:text-gray-200 transition min-w-[64px] px-1">
+                <span class="text-lg">⚙️</span>
+                <span class="text-[10px] font-medium">Ajustes</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="modal-paca" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center">
+                <h3 id="modal-paca-title" class="text-base font-bold text-white">Nueva Paca</h3>
+                <button data-close="modal-paca" class="text-gray-400 hover:text-white">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div id="paca-step-1" class="space-y-3">
+                <div>
+                    <label class="text-gray-400 block mb-1">Categoría</label>
+                    <div id="modal-category-pills" class="flex flex-wrap gap-1.5"></div>
+                    <div class="flex gap-2 mt-2">
+                        <input type="text" id="paca-new-category" placeholder="Agregar categoría..." class="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-violet-500">
+                        <button id="btn-add-category-modal" class="bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-3 py-2 rounded-xl">Agregar</button>
+                    </div>
+                    <p class="text-[10px] text-gray-500 mt-1">También puedes escribir un nombre de producto personalizado abajo.</p>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Nombre del Producto (opcional)</label>
+                    <input type="text" id="paca-custom-name" placeholder="Ej: Camisa Vintage Roja" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Punto de Venta / Sucursal</label>
+                    <div id="modal-branch-pills" class="flex flex-wrap gap-1.5"></div>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Código de Paca <span class="text-red-400">*</span></label>
+                    <input type="text" id="paca-code" placeholder="Ej: PCA-001" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono uppercase focus:outline-none focus:border-violet-500">
+                    <p id="paca-code-error" class="text-[10px] text-red-400 mt-1 hidden">Código inválido.</p>
+                </div>
+                <button id="btn-step-next" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition mt-1 shadow-lg shadow-violet-600/30">Siguiente →</button>
+                </div>
+
+                <div id="paca-step-2" class="hidden space-y-3">
+                <div>
+                    <label class="text-gray-400 block mb-1">Calidad de las Prendas</label>
+                    <div class="flex items-center gap-3 bg-black/40 border border-white/15 rounded-xl px-4 py-2">
+                        <div id="star-rating" class="flex gap-1 text-base cursor-pointer">
+                            <span data-quality="1" class="star">⭐</span><span data-quality="2" class="star">⭐</span><span data-quality="3" class="star">⭐</span><span data-quality="4" class="star">⭐</span><span data-quality="5" class="star">⭐</span>
+                        </div>
+                        <span id="quality-text" class="text-violet-400 font-semibold">Excelente</span>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-gray-400 block mb-1">Cantidad Inicial <span class="text-red-400">*</span></label>
+                        <input type="number" id="paca-quantity" value="1" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <p id="paca-qty-error" class="text-[10px] text-red-400 mt-1 hidden">Cantidad inválida.</p>
+                    </div>
+                    <div>
+                        <label class="text-gray-400 block mb-1">Alerta Stock Bajo</label>
+                        <input type="number" id="paca-stock-alert" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-gray-400 block mb-1">Costo Total ($) <span class="text-red-400">*</span></label>
+                        <input type="number" id="paca-cost" step="0.01" placeholder="0.00" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <p id="paca-cost-error" class="text-[10px] text-red-400 mt-1 hidden">Costo inválido.</p>
+                    </div>
+                    <div>
+                        <label class="text-gray-400 block mb-1">Precio Venta Unit. ($) <span class="text-red-400">*</span></label>
+                        <input type="number" id="paca-price" step="0.01" placeholder="0.00" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <p id="paca-price-error" class="text-[10px] text-red-400 mt-1 hidden">Precio inválido.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-step-back" class="bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 font-semibold py-3 rounded-xl transition">← Atrás</button>
+                    <button id="btn-save-paca" class="bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition shadow-lg shadow-violet-600/30">
+                        Agregar Paca
+                    </button>
+                </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-sale" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 class="text-base font-bold text-white">Registrar Venta POS</h3>
+                <button data-close="modal-sale" class="text-gray-400 hover:text-white">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="text-gray-400 block mb-1">Seleccionar Paca / Artículo <span class="text-red-400">*</span></label>
+                    <select id="sale-item-select" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <option value="">Cargando inventario...</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Cantidad a Vender <span class="text-red-400">*</span></label>
+                    <input type="number" id="sale-qty" value="1" min="1" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                    <p id="sale-qty-error" class="text-[10px] text-red-400 mt-1 hidden">Cantidad inválida o stock insuficiente.</p>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Método de Pago</label>
+                    <select id="sale-payment-method" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <option value="Efectivo">Efectivo</option>
+                        <option value="Transferencia">Transferencia</option>
+                        <option value="Tarjeta">Tarjeta</option>
+                        <option value="Otro">Otro</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Cliente (para crédito)</label>
+                    <select id="sale-customer" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                        <option value="">Mostrador (sin cliente)</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3 items-end">
+                    <div>
+                        <label class="text-gray-400 block mb-1">Descuento (%)</label>
+                        <input type="number" id="sale-discount" value="0" min="0" max="100" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                    </div>
+                    <label class="flex items-center gap-2 text-gray-300 bg-black/40 border border-white/15 rounded-xl px-3 py-2.5 cursor-pointer">
+                        <input type="checkbox" id="sale-credit" class="accent-violet-500">
+                        <span class="text-xs">A crédito</span>
+                    </label>
+                </div>
+                <button id="btn-execute-sale" class="w-full bg-pink-600 hover:bg-pink-500 text-white font-semibold py-3 rounded-xl transition mt-2 shadow-lg shadow-pink-600/30">
+                    Completar Venta
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-refund" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 class="text-base font-bold text-amber-400">Registrar Devolución</h3>
+                <button data-close="modal-refund" class="text-gray-400 hover:text-white">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div class="glass-card p-3 rounded-xl space-y-1">
+                    <p class="text-gray-400">Venta original:</p>
+                    <p id="refund-sale-info" class="text-white font-mono font-bold text-sm">—</p>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Cantidad a Devolver <span class="text-red-400">*</span></label>
+                    <input type="number" id="refund-qty" value="1" min="1" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                    <p id="refund-qty-error" class="text-[10px] text-red-400 mt-1 hidden">Cantidad inválida.</p>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Motivo (opcional)</label>
+                    <input type="text" id="refund-reason" placeholder="Ej: Talla incorrecta, defecto de fábrica..." class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                </div>
+                <button id="btn-execute-refund" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-semibold py-3 rounded-xl transition mt-2 shadow-lg shadow-amber-600/30">
+                    Procesar Devolución
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-pin" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 class="text-base font-bold text-white">Cambiar PIN de Acceso</h3>
+                <button data-close="modal-pin" class="text-gray-400 hover:text-white">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="text-gray-400 block mb-1">PIN Actual</label>
+                    <input type="password" id="pin-current" maxlength="6" inputmode="numeric" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">Nuevo PIN (4 a 6 dígitos)</label>
+                    <input type="password" id="pin-new" maxlength="6" inputmode="numeric" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-violet-500">
+                </div>
+                <p id="pin-modal-error" class="text-xs text-red-400 hidden">Error al actualizar el PIN.</p>
+                <button id="btn-change-pin" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition mt-2 shadow-lg shadow-violet-600/30">
+                    Guardar Nuevo PIN
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-history" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div class="flex justify-between items-center">
+                <h3 class="text-base font-bold text-white">Historial de Movimientos</h3>
+                <button data-close="modal-history" class="text-gray-400 hover:text-white">✕</button>
+            </div>
+            <div id="history-list" class="space-y-2 overflow-y-auto flex-1 pr-1 text-xs">
+                <p class="text-gray-500 text-center py-4">Sin registros de auditoría.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-supplier" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 id="supplier-title" class="text-base font-bold text-white">Nuevo Proveedor</h3><button data-close="modal-supplier" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-3 text-xs">
+                <input type="text" id="supplier-name" placeholder="Nombre del proveedor *" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="text" id="supplier-contact" placeholder="Contacto" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="text" id="supplier-phone" placeholder="Teléfono" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="email" id="supplier-email" placeholder="Email" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <button id="btn-save-supplier" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-customer" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 id="customer-title" class="text-base font-bold text-white">Nuevo Cliente</h3><button data-close="modal-customer" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-3 text-xs">
+                <input type="text" id="customer-name" placeholder="Nombre del cliente *" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="text" id="customer-phone" placeholder="Teléfono" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="email" id="customer-email" placeholder="Email" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <input type="number" id="customer-limit" placeholder="Límite de crédito ($)" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <button id="btn-save-customer" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-promo" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 id="promo-title" class="text-base font-bold text-white">Nueva Promoción</h3><button data-close="modal-promo" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-3 text-xs">
+                <input type="text" id="promo-name" placeholder="Nombre de la promoción *" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <select id="promo-target" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                    <option value="category">Por categoría</option>
+                    <option value="product">Por producto</option>
+                    <option value="all">Todo el inventario</option>
+                </select>
+                <input type="text" id="promo-category" placeholder="Categoría (si aplica)" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <select id="promo-type" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                    <option value="percent">% de descuento</option>
+                    <option value="fixed">Monto fijo ($)</option>
+                </select>
+                <input type="number" id="promo-value" placeholder="Valor de descuento *" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-violet-500">
+                <label class="flex items-center gap-2 text-gray-300"><input type="checkbox" id="promo-active" checked class="accent-violet-500"><span>Activa</span></label>
+                <button id="btn-save-promo" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 rounded-xl transition">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-restock" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-cyan-400">Reponer Stock</h3><button data-close="modal-restock" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-3 text-xs">
+                <p id="restock-code" class="bg-white/5 border border-white/10 p-3 rounded-xl font-mono text-gray-200">—</p>
+                <div class="grid grid-cols-2 gap-3">
+                    <div><label class="text-gray-400 block mb-1">Cantidad a añadir</label><input type="number" id="restock-qty" value="1" min="1" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-cyan-500"></div>
+                    <div><label class="text-gray-400 block mb-1">Costo unitario ($)</label><input type="number" id="restock-cost" step="0.01" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-cyan-500"></div>
+                </div>
+                <div><label class="text-gray-400 block mb-1">Proveedor</label><select id="restock-supplier" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-cyan-500"></select></div>
+                <p class="text-[10px] text-gray-500">Se recalcula el costo promedio ponderado automáticamente.</p>
+                <button id="btn-save-restock" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-semibold py-3 rounded-xl transition">Añadir y recalcular</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-layaway" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-cyan-400">Nuevo Apartado</h3><button data-close="modal-layaway" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-3 text-xs">
+                <select id="layaway-product" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-cyan-500"></select>
+                <select id="layaway-customer" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-cyan-500"></select>
+                <div class="grid grid-cols-2 gap-3">
+                    <div><label class="text-gray-400 block mb-1">Cantidad</label><input type="number" id="layaway-qty" value="1" min="1" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-cyan-500"></div>
+                    <div><label class="text-gray-400 block mb-1">Anticipo ($)</label><input type="number" id="layaway-down" value="0" min="0" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono focus:outline-none focus:border-cyan-500"></div>
+                </div>
+                <div><label class="text-gray-400 block mb-1">Fecha límite (opcional)</label><input type="date" id="layaway-due" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-cyan-500"></div>
+                <button id="btn-save-layaway" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-semibold py-3 rounded-xl transition">Crear Apartado</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-cart" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4 max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-white">Venta Rápida 🛒</h3><button data-close="modal-cart" class="text-gray-400 hover:text-white">✕</button></div>
+            <div id="cart-products" class="grid grid-cols-2 gap-2 overflow-y-auto max-h-[28vh]"></div>
+            <div class="border-t border-white/10 pt-2">
+                <p class="text-[10px] text-gray-500 mb-2">Productos en el carrito</p>
+                <div id="cart-list" class="space-y-2 max-h-[26vh] overflow-y-auto"></div>
+            </div>
+            <div class="space-y-2">
+                <select id="checkout-customer" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500"></select>
+                <div class="grid grid-cols-2 gap-2 items-end">
+                    <div><label class="text-gray-400 block mb-1 text-xs">Descuento (%)</label><input type="number" id="checkout-discount" value="0" min="0" max="100" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono text-xs focus:outline-none focus:border-violet-500"></div>
+                    <label class="flex items-center gap-2 text-gray-300 bg-black/40 border border-white/15 rounded-xl px-3 py-2.5 text-xs cursor-pointer"><input type="checkbox" id="checkout-credit" class="accent-violet-500"><span>A crédito</span></label>
+                </div>
+                <div class="flex justify-between items-center bg-white/5 border border-white/10 p-3 rounded-xl">
+                    <span class="text-xs text-gray-400">Total</span><span id="cart-total" class="font-mono font-bold text-emerald-400 text-lg">$0.00</span>
+                </div>
+                <button id="btn-checkout-cart" class="w-full bg-pink-600 hover:bg-pink-500 text-white font-semibold py-3 rounded-xl transition">Cobrar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-cash" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-emerald-400">Corte de Caja</h3><button data-close="modal-cash" class="text-gray-400 hover:text-white">✕</button></div>
+            <div class="space-y-2">
+                <p class="text-xs text-gray-400">Día: <span id="cash-date" class="text-white font-mono"></span></p>
+                <div class="flex gap-2"><input type="number" id="cash-open" placeholder="Fondo inicial" class="w-full bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"><button id="btn-save-cash-open" class="bg-white/10 hover:bg-white/20 text-gray-200 px-4 py-2.5 rounded-xl text-xs font-semibold">Fondo</button></div>
+                <div id="cash-methods" class="bg-white/5 border border-white/10 rounded-xl p-3"></div>
+                <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div class="bg-white/5 p-3 rounded-xl"><span class="text-gray-400 block">Ingresos</span><span id="cash-income" class="font-bold text-emerald-400">$0.00</span></div>
+                    <div class="bg-white/5 p-3 rounded-xl"><span class="text-gray-400 block">Costo</span><span id="cash-cost" class="font-bold text-gray-300">$0.00</span></div>
+                    <div class="bg-white/5 p-3 rounded-xl"><span class="text-gray-400 block">Utilidad</span><span id="cash-profit" class="font-bold text-white">$0.00</span></div>
+                </div>
+                <p id="cash-count" class="text-center text-[11px] text-gray-500">0 ventas</p>
+                <button id="btn-close-cash" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 rounded-xl transition">Cerrar Caja</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-sale-detail" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-white">Detalle de Venta</h3><button data-close="modal-sale-detail" class="text-gray-400 hover:text-white">✕</button></div>
+            <div id="sale-detail-body" class="space-y-2"></div>
+        </div>
+    </div>
+
+    <div id="modal-scan" class="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 hidden">
+        <div class="w-full max-w-sm">
+            <div class="flex justify-between items-center mb-2"><h3 class="text-sm font-bold text-white">Escaneando...</h3><button data-close="modal-scan" class="text-gray-400 hover:text-white">✕</button></div>
+            <div id="scan-box" class="w-full aspect-square bg-black rounded-2xl overflow-hidden border border-white/10"></div>
+            <p class="text-[10px] text-gray-500 text-center mt-2">Apunta al código de barras o QR</p>
+        </div>
+    </div>
+
+    <div id="modal-ai" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 hidden">
+        <div class="glass-modal w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div class="flex justify-between items-center"><h3 class="text-base font-bold text-white">🤖 Asistente IA</h3><button data-close="modal-ai" class="text-gray-400 hover:text-white">✕</button></div>
+            <div id="ai-output" class="flex-1 overflow-y-auto space-y-3 text-sm min-h-[30vh]"></div>
+            <div class="flex gap-2">
+                <input type="text" id="ai-input" placeholder='Ej: "¿cuántas ventas hubo hoy?"' class="flex-1 bg-black/40 border border-white/15 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-violet-500">
+                <button id="btn-ask-ai" class="bg-violet-600 hover:bg-violet-500 text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition">Preguntar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>

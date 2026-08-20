@@ -1,0 +1,22 @@
+{
+  "name": "pacas-americanas",
+  "version": "4.0.0",
+  "description": "Pacas Americanas — inventario, POS y reportes con backend seguro.",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node ./e2e/smoke.test.js",
+    "lint": "node --check server.js && node --check js/app.js",
+    "android:build": "node build-www.js && npx cap sync android",
+    "android": "node build-www.js && npx cap sync android && npx cap open android",
+    "android:apk": "node build-www.js && npx cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "puppeteer": "^23.0.0"
+  }
+}
